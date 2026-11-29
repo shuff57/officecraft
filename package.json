@@ -1,0 +1,12 @@
+{
+  "name": "officecraft-pages",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/account.test.mjs"
+  },
+  "dependencies": {
+    "jose": "6.2.18",
+    "openid-client": "6.9.1"
+  }
+}

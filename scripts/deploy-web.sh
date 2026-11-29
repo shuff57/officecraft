@@ -7,7 +7,7 @@
 #
 # Deploying needs Cloudflare credentials: either `wrangler login` once, or CLOUDFLARE_API_TOKEN
 # (Pages: Edit) and CLOUDFLARE_ACCOUNT_ID in the environment. Nothing is stored by this script.
-# The staged folder (dist/pages) can also be dragged into the dashboard's Direct Upload page.
+# Install the Pages Functions dependencies with `npm ci` before uploading.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

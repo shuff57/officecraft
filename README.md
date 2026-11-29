@@ -48,6 +48,20 @@ It keeps its mailbox in browser storage and connects to JMAP servers. Use **File
 in MailCraft to open local messages. Trunk downloads and verifies the pinned MailCraft web
 release during the build using Python 3.
 
+### LeftHandDev account on the web
+
+**Sign in** on the OfficeCraft toolbar opens the account in a separate tab, so your open
+documents stay in the editor. Guests can open, edit, and save files. Both guests and signed-in
+users keep their files in the browser or in folders they choose. **Account** opens your
+signed-in email and the **Sign out** button.
+
+For production, register the confidential `officecraft` client in Rauthy with authorization
+code, S256 PKCE, `openid email`, and the exact callback
+`https://officecraft.lefthanddev.com/account/callback`. Set `LHD_CLIENT_SECRET` and
+`OFFICECRAFT_SESSION_KEY` as production Pages secrets. The session key is 32 random bytes
+encoded as unpadded base64url. Install the locked Pages Function dependencies with `npm ci`
+before running `scripts/deploy-web.sh`.
+
 ### Building against local checkouts
 
 OfficeCraft builds the four apps from their official `storytold` release tags (WordCraft and

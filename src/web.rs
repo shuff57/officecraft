@@ -13,6 +13,8 @@ use wasm_bindgen::JsCast as _;
 
 use crate::{Inbox, Suite};
 
+pub(crate) mod account;
+
 const CANVAS_ID: &str = "officecraft_canvas";
 const LOADING_ID: &str = "officecraft_loading";
 /// The loading animation in index.html runs a 3.5 s cycle; the app is revealed on a cycle boundary.
@@ -106,8 +108,11 @@ pub fn start() {
             .start(
                 canvas,
                 options,
-                Box::new(|cc| {
+                Box::new(move |cc| {
                     CTX.with(|c| *c.borrow_mut() = Some(cc.egui_ctx.clone()));
+                    if !hosted {
+                        account::init(&cc.egui_ctx);
+                    }
                     if let Some(rs) = &cc.wgpu_render_state {
                         log::info!("officecraft-web: wgpu backend {:?}", rs.adapter.get_info().backend);
                     }

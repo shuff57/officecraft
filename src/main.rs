@@ -5353,6 +5353,8 @@ impl eframe::App for Suite {
                     }
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    #[cfg(target_arch = "wasm32")]
+                    web::account::button(ui);
                     if ui.button("⚙").on_hover_text("Assistant settings: provider, endpoint, API keys").clicked() {
                         open_settings = true;
                     }

@@ -2,6 +2,8 @@ target/
 .cargo/config.toml
 .msgbox/
 dist/
+/node_modules/
+/.dev.vars*
 .playwright-cli/
 
 # wrangler local state (holds the Cloudflare account id)

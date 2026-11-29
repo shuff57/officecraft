@@ -29,6 +29,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Account tests
+        run: npm ci && npm test
       - name: System libraries
         # Kept exactly as on main: a man-db/--no-install-recommends tweak here hung this step for 15+ min
         # on two runs in a row (PR #1), against 18-29 s for this line.
@@ -80,6 +86,14 @@ jobs:
           if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "No Cloudflare secrets set; skipping deploy."; fi
       - uses: actions/checkout@v4
         if: steps.creds.outputs.ok == '1'
+      - uses: actions/setup-node@v4
+        if: steps.creds.outputs.ok == '1'
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install Pages Function dependencies
+        if: steps.creds.outputs.ok == '1'
+        run: npm ci
       - name: Private dependency access
         # shuff57/viSHual is private. A read-only deploy key on that repo, stored here as the
         # VISHUAL_DEPLOY_KEY secret, lets cargo fetch it.
