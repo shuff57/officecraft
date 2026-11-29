@@ -17,14 +17,13 @@ import sys
 PART_LIMIT = 18 * 1024 * 1024  # well under the 25 MiB per-file cap
 
 
-def main(src: pathlib.Path, out: pathlib.Path) -> None:
+def stage_site(src: pathlib.Path, out: pathlib.Path, *, extras: tuple[str, ...]) -> None:
     html = (src / "index.html").read_text()
     m = re.search(r"module_or_path: '\./([^']+_bg\.wasm)'", html)
     if not m:
         sys.exit(f"{src}/index.html has no wasm loader line; was it built with `trunk build --release`?")
     wasm_name = m.group(1)
 
-    shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
 
     js = re.search(r"from '\./([^']+\.js)'", html)
@@ -36,10 +35,9 @@ def main(src: pathlib.Path, out: pathlib.Path) -> None:
         if name != wasm_name:
             (out / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(src / name, out / name)
-    # Static pages next to the app, which index.html does not reference (the Home sidebar opens them).
-    for name in ("contact.html",):
-        if (src / name).is_file():
-            shutil.copy(src / name, out / name)
+    # Files loaded on demand or shipped alongside the app, rather than linked from index.html.
+    for name in extras:
+        shutil.copy(src / name, out / name)
     # wasm-bindgen snippets (JS helpers some crates bring) are imported by the loader script.
     if (src / "snippets").is_dir():
         shutil.copytree(src / "snippets", out / "snippets", dirs_exist_ok=True)
@@ -71,6 +69,20 @@ def main(src: pathlib.Path, out: pathlib.Path) -> None:
     preloads = "".join(f'<link rel="preload" href="./{p}" as="fetch" crossorigin="anonymous">' for p in parts)
     html = re.sub(r'<link rel="preload" href="\./[^"]+_bg\.wasm"[^>]*>', preloads, html, count=1)
     (out / "index.html").write_text(html)
+    print(f"staged {src} with wasm in {n} parts -> {out}")
+
+
+def main(src: pathlib.Path, out: pathlib.Path) -> None:
+    mail = src / "mailcraft"
+    if not (mail / "index.html").is_file():
+        sys.exit(f"{mail}/index.html is missing. Rebuild with `trunk build --release`.")
+    shutil.rmtree(out, ignore_errors=True)
+    stage_site(src, out, extras=("contact.html",) if (src / "contact.html").is_file() else ())
+    stage_site(
+        mail,
+        out / "mailcraft",
+        extras=("NotoSansGeorgian-Regular.ttf", "OFL-NotoSansGeorgian.txt", "LICENSE-MIT", "LICENSE-APACHE"),
+    )
 
     # Hashed filenames never change content, so they can be cached for good.
     (out / "_headers").write_text(
@@ -79,7 +91,7 @@ def main(src: pathlib.Path, out: pathlib.Path) -> None:
     )
     files = [f for f in out.rglob("*") if f.is_file()]
     total = sum(f.stat().st_size for f in files)
-    print(f"staged {len(files)} files, {total / 1e6:.1f} MB, wasm in {n} parts -> {out}")
+    print(f"staged {len(files)} files, {total / 1e6:.1f} MB -> {out}")
 
 
 if __name__ == "__main__":

@@ -5,6 +5,11 @@ dist = "dist/web"
 public_url = "./"
 filehash = true
 
+[[hooks]]
+stage = "post_build"
+command = "python3"
+command_arguments = ["scripts/bundle-mailcraft.py"]
+
 [serve]
 addresses = ["127.0.0.1"]
 port = 8772

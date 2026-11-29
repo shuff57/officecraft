@@ -25,6 +25,8 @@ mod clip;
 #[cfg(not(target_arch = "wasm32"))]
 mod files;
 #[cfg(not(target_arch = "wasm32"))]
+mod mail;
+#[cfg(not(target_arch = "wasm32"))]
 mod mcp;
 #[cfg(target_arch = "wasm32")]
 mod host;
@@ -330,6 +332,14 @@ fn kind_for(path: &str) -> Option<Kind> {
         "gift" | "qti" => Some(Kind::Vershion),
         _ => None,
     }
+}
+
+fn can_open_file(path: &str) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    if mail::opens(path) {
+        return true;
+    }
+    kind_for(path).is_some()
 }
 
 const OPEN_EXTS: &[&str] = &[
@@ -769,6 +779,7 @@ type FolderScans = std::sync::Arc<std::sync::Mutex<Vec<FolderScan>>>;
 enum JobDone {
     Moved { src: String, dest_dir: String, res: Result<std::path::PathBuf, String> },
     Trashed { path: String, open: Vec<u64>, res: Result<files::Trashed, String> },
+    Mail(Result<(), String>),
 }
 
 /// The file jobs in flight (`busy`: the path each works on, with the label shown on Home) and the
@@ -832,7 +843,7 @@ fn plural(n: u64, noun: &str) -> String {
 /// newest first. Read on a worker thread: a NAS or network folder can be slow.
 #[cfg(not(target_arch = "wasm32"))]
 fn list_level(dir: &str) -> Result<Vec<Row>, String> {
-    files::list_dir(std::path::Path::new(dir), |p| kind_for(p).is_some()).map(|v| v.into_iter().filter_map(|p| p.to_str().map(row_for)).collect())
+    files::list_dir(std::path::Path::new(dir), can_open_file).map(|v| v.into_iter().filter_map(|p| p.to_str().map(row_for)).collect())
 }
 
 /// Folders the visitor added. A page can't reopen a folder without a fresh pick, so the browser
@@ -2132,6 +2143,39 @@ impl Suite {
         self.entries.iter_mut().find(|e| e.id == id)
     }
 
+    fn open_from_user(&mut self, ctx: &egui::Context, path: &str) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if mail::opens(path) {
+            self.open_mail(ctx, Some(path.into()));
+            return;
+        }
+        self.open_file(ctx, path);
+    }
+
+    fn launch_mailcraft(&mut self, ctx: &egui::Context) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.open_mail(ctx, None);
+        #[cfg(target_arch = "wasm32")]
+        ctx.open_url(egui::OpenUrl::new_tab("./mailcraft/"));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_mail(&mut self, ctx: &egui::Context, message: Option<std::path::PathBuf>) {
+        let done = self.jobs.done.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let (result, child) = match mail::launch(message.as_deref()) {
+                Ok(child) => (Ok(()), child),
+                Err(error) => (Err(error), None),
+            };
+            done.lock().unwrap_or_else(|e| e.into_inner()).push(JobDone::Mail(result));
+            ctx.request_repaint();
+            if let Some(mut child) = child {
+                let _ = child.wait();
+            }
+        });
+    }
+
     /// Opens `path` in its own tab, or switches to the tab that already has it.
     fn open_file(&mut self, ctx: &egui::Context, path: &str) {
         // Browser build: a row of an added folder is read through its handle and arrives via the inbox.
@@ -2912,6 +2956,13 @@ impl Suite {
                 JobDone::Trashed { path, open, res } => {
                     self.jobs.busy.retain(|(p, _)| *p != path);
                     self.finish_trash(ctx, &path, open, res);
+                }
+                JobDone::Mail(result) => {
+                    let (message, error) = match result {
+                        Ok(()) => ("Opening MailCraft…".into(), false),
+                        Err(error) => (error, true),
+                    };
+                    self.toast = Some((message, error, ctx.input(|i| i.time)));
                 }
             }
         }
@@ -4315,28 +4366,45 @@ impl Suite {
             ui.add_space(14.0);
             make = self.make_from_prompt_ui(ui);
             ui.add_space(14.0);
-            let starts = [(Kind::Word, "WordCraft", "Docs"), (Kind::Grid, "GridCraft", "Sheets"), (Kind::Deck, "DeckCraft", "Slides"), (Kind::Pdf, "PdfCraft", "PDF"), (Kind::Graph, "viSHual", "Graphs"), (Kind::Equation, "equaSHion", "Equations"), (Kind::Vershion, "verSHion", "Exams")];
-            ui.spacing_mut().item_spacing.x = 12.0;
-            ui.columns(7, |cols| {
-                for (col, (kind, label, sub)) in cols.iter_mut().zip(starts) {
-                    let card = framed().inner_margin(egui::Margin::symmetric(12, 10)).show(col, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            let (r, _) = ui.allocate_exact_size(egui::vec2(26.0, 34.0), egui::Sense::hover());
-                            ui.painter().rect_filled(r, 5.0, kind_color(Some(kind)));
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 0.0;
-                                ui.label(b(label, 14.0));
-                                ui.label(egui::RichText::new(sub).size(12.0).color(MUTED));
+            let starts = [
+                (Some(Kind::Word), "WordCraft", "Docs"),
+                (Some(Kind::Grid), "GridCraft", "Sheets"),
+                (Some(Kind::Deck), "DeckCraft", "Slides"),
+                (Some(Kind::Pdf), "PdfCraft", "PDF"),
+                (Some(Kind::Graph), "viSHual", "Graphs"),
+                (Some(Kind::Equation), "equaSHion", "Equations"),
+                (Some(Kind::Vershion), "verSHion", "Exams"),
+                (None, "MailCraft", "Mail"),
+            ];
+            let gap = 12.0;
+            ui.spacing_mut().item_spacing.x = gap;
+            let columns = (((ui.available_width() + gap) / (132.0 + gap)) as usize).clamp(1, starts.len());
+            for row in starts.chunks(columns) {
+                ui.columns(columns, |cols| {
+                    for (col, &(kind, label, sub)) in cols.iter_mut().zip(row) {
+                        let color = kind.map_or(ACCENT, |kind| kind_color(Some(kind)));
+                        let card = framed().inner_margin(egui::Margin::symmetric(12, 10)).show(col, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                let (r, _) = ui.allocate_exact_size(egui::vec2(26.0, 34.0), egui::Sense::hover());
+                                ui.painter().rect_filled(r, 5.0, color);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                    ui.label(b(label, 14.0));
+                                    ui.label(egui::RichText::new(sub).size(12.0).color(MUTED));
+                                });
                             });
                         });
-                    });
-                    let r = card.response.interact(egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if r.clicked() {
-                        new = Some(kind);
+                        let r = card.response.interact(egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if r.clicked() {
+                            match kind {
+                                Some(kind) => new = Some(kind),
+                                None => self.launch_mailcraft(&ctx),
+                            }
+                        }
                     }
-                }
-            });
+                });
+            }
 
             ui.add_space(20.0);
             ui.horizontal(|ui| {
@@ -4569,10 +4637,12 @@ impl Suite {
             self.recount(&ctx);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if pick_files && let Some(p) = rfd::FileDialog::new().add_filter("Office files", OPEN_EXTS).pick_files() {
-            // Several files at once each get their own tab.
-            self.pending.extend(p.iter().map(|f| f.to_string_lossy().to_string()));
-            ctx.request_repaint();
+        if pick_files {
+            let supported = [OPEN_EXTS, &["eml"]].concat();
+            if let Some(paths) = rfd::FileDialog::new().add_filter("Supported files", &supported).pick_files() {
+                self.pending.extend(paths.iter().map(|f| f.to_string_lossy().to_string()));
+                ctx.request_repaint();
+            }
         }
         #[cfg(target_arch = "wasm32")]
         if pick_files {
@@ -4590,7 +4660,7 @@ impl Suite {
             self.make_from_prompt(&ctx, k, &text);
         }
         if let Some(p) = open {
-            self.open_file(&ctx, &p);
+            self.open_from_user(&ctx, &p);
         }
     }
 }
@@ -4908,7 +4978,7 @@ impl eframe::App for Suite {
             BOLD_READY.store(false, std::sync::atomic::Ordering::Relaxed);
         }
         for p in std::mem::take(&mut self.pending) {
-            self.open_file(ctx, &p);
+            self.open_from_user(ctx, &p);
         }
         self.refresh_links(ctx);
         #[cfg(target_arch = "wasm32")]
@@ -5113,8 +5183,8 @@ impl eframe::App for Suite {
             self.confirm_quit = Some(Quit::Close);
             ctx.request_repaint();
         }
-        // Files of a type the suite opens get their own tab, whichever tab is showing; anything
-        // else (a picture dropped on a document) stays for the active app.
+        // Files the shell can open go to the shell. Other files (such as a picture dropped on
+        // a document) stay with the active app.
         let mut keep = Vec::new();
         for f in std::mem::take(&mut raw.dropped_files) {
             // A browser hands over a name and reads the bytes asynchronously.
@@ -5123,7 +5193,7 @@ impl eframe::App for Suite {
                 web::read_dropped(f, name, self.inbox.clone(), ctx.clone());
                 continue;
             }
-            match f.path().to_str().filter(|p| kind_for(p).is_some()) {
+            match f.path().to_str().filter(|p| can_open_file(p)) {
                 Some(p) => self.pending.push(p.to_string()),
                 None => keep.push(f),
             }
@@ -5183,6 +5253,14 @@ impl eframe::App for Suite {
                     {
                         self.purge_confirm = None;
                     }
+                }
+                let mail_hint = if cfg!(target_arch = "wasm32") {
+                    "Open MailCraft in a browser tab"
+                } else {
+                    "Open MailCraft in its own window"
+                };
+                if ui.button("Mail").on_hover_text(mail_hint).clicked() {
+                    self.launch_mailcraft(ui.ctx());
                 }
                 bar_rect = ui.max_rect();
                 // Many tabs: the strip scrolls (mouse wheel) and keeps the active tab in view; the
@@ -5628,6 +5706,8 @@ impl eframe::App for Suite {
             let text = if n == 1 {
                 match kind_for(&hovering[0]) {
                     Some(k) => format!("Drop to open in {}", k.label()),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    None if mail::opens(&hovering[0]) => "Drop to open in MailCraft".to_string(),
                     None => "This file type is not supported here".to_string(),
                 }
             } else {

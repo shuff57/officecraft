@@ -35,6 +35,19 @@ This installs `~/.local/bin/officecraft`, a desktop entry and the icons. `PREFIX
 ./install.sh` installs elsewhere. Set `CRAFT_FONTS_DIR` if your fonts directory is not
 `~/craft-fonts`.
 
+### MailCraft
+
+On desktop, select the **MailCraft** card on Home or **Mail** in the toolbar to open your installed [MailCraft](https://mailcraft.work/)
+in its own window. MailCraft uses its existing accounts and mailbox. OfficeCraft also opens
+`.eml` files in MailCraft from **Open file**, Home folders, drag and drop, or the command line.
+For a portable installation, set `OFFICECRAFT_MAILCRAFT` to the full path of its executable
+or AppImage before starting OfficeCraft.
+
+In the web build, both shortcuts open the bundled MailCraft web app in a new browser tab.
+It keeps its mailbox in browser storage and connects to JMAP servers. Use **File → Import**
+in MailCraft to open local messages. Trunk downloads and verifies the pinned MailCraft web
+release during the build using Python 3.
+
 ### Building against local checkouts
 
 OfficeCraft builds the four apps from their official `storytold` release tags (WordCraft and
