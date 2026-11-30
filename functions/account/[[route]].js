@@ -5,6 +5,7 @@ const site = 'https://officecraft.lefthanddev.com';
 const issuer = new URL('https://login.lefthanddev.com/auth/v1/');
 const stagingSite = 'http://localhost:18706';
 const stagingIssuer = new URL('https://localhost:18443/auth/v1/');
+const signupStage = new URL('https://localhost:18445/auth/v1/');
 const loginCookie = '__Host-officecraft-login';
 const sessionCookie = '__Host-officecraft-session';
 const loginLifetime = 10 * 60;
@@ -26,7 +27,10 @@ function accountSettings(env, origin) {
   if (key.length !== 32) return null;
   return {
     key,
-    issuer: staging ? stagingIssuer : issuer,
+    issuer: staging ? (env.LHD_FIRST_PARTY_SIGNUP === '1' ? signupStage : stagingIssuer) : issuer,
+    signupUrl: env.LHD_FIRST_PARTY_SIGNUP === '1'
+      ? (staging ? signupStage.origin : 'https://lefthanddev.com') + '/signup/?source=officecraft'
+      : 'https://lefthanddev.com/signup',
     clientId: staging ? 'lhd-officecraft-staging' : 'officecraft',
     authentication: staging ? oidc.None() : oidc.ClientSecretBasic(env.LHD_CLIENT_SECRET),
     callback: origin + '/account/callback',
@@ -82,13 +86,13 @@ function redirect(location, cookies = []) {
   return response;
 }
 
-function accountPage({ available, email, loginIssuer, failed = false }) {
+function accountPage({ available, email, loginIssuer, signupUrl, failed = false }) {
   const content = email
     ? `<p>Signed in as <strong>${email.replaceAll('&', '&amp;')}</strong>.</p>
 <form method="post" action="/account/sign-out"><button>Sign out</button></form>`
     : available
       ? '<form method="post" action="/account/sign-in"><button>Sign in with LeftHandDev</button></form>'
-        + '<p><a href="https://lefthanddev.com/signup">Create a LeftHandDev account</a></p>'
+        + `<p><a href="${signupUrl}">Create a LeftHandDev account</a></p>`
       : '<p>Sign-in is unavailable right now.</p>';
   return new Response(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -160,7 +164,7 @@ export async function onRequest({ request, env }) {
     const session = settings ? await openCookie(settings.key, request, sessionCookie) : null;
     const email = session && validEmail(session.email, settings) ? session.email : null;
     if (path === '/account/session') return Response.json({ available, email }, { headers });
-    if (path === '/account') return accountPage({ available, email, loginIssuer: settings?.issuer ?? issuer, failed: url.searchParams.has('error') });
+    if (path === '/account') return accountPage({ available, email, loginIssuer: settings?.issuer ?? issuer, signupUrl: settings?.signupUrl, failed: url.searchParams.has('error') });
   }
   if (settings && request.method === 'POST') {
     if (request.headers.get('Origin') !== url.origin) return new Response('Open the OfficeCraft account page to continue.', { status: 403, headers });
