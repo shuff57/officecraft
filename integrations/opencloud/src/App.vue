@@ -130,13 +130,27 @@ function guardUnload(e: BeforeUnloadEvent) {
   }
 }
 
+// OpenCloud's top-bar Save button can't work for this app and stays greyed out: AppWrapper enables
+// it only when the content it holds differs from the file, and OfficeCraft hands content over only
+// when it saves itself. Marking the file dirty without the real bytes would let AppWrapper's
+// "Unsaved changes" dialog write stale content, so the button is hidden instead (OfficeCraft has
+// its own Save, and Ctrl+S works inside it). Newer OpenCloud web versions let an app register a
+// "flush content" hook (`onRegister:onFlushContentCallback`) that AppWrapper awaits before it saves,
+// which would make a real button possible: re-check after an OpenCloud upgrade. (A Ctrl+S keystroke
+// sent into the frame from this page is ignored once the frame has lost focus, so it can't be used.)
+const hideSave = document.createElement('style')
+hideSave.setAttribute('data-officecraft', 'hide-save')
+hideSave.textContent = '#app-save-action{display:none !important}'
+
 onMounted(() => {
   window.addEventListener('message', onMessage)
   window.addEventListener('beforeunload', guardUnload)
+  document.head.appendChild(hideSave)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage)
   window.removeEventListener('beforeunload', guardUnload)
+  hideSave.remove()
 })
 </script>
 

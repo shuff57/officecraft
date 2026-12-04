@@ -421,7 +421,11 @@ impl Tab {
         match self {
             Tab::Word(a) => push(a.services.inbox.as_ref()),
             Tab::Grid(a) => push(a.services.inbox.as_ref()),
-            // DeckCraft numbers its file requests: a file handed over here is a new one.
+            // DeckCraft numbers its file requests: a file handed over here is a new one. From a
+            // page that keeps the files (`?host=parent`) the presentation keeps the name the page
+            // sent, so Save writes it back in its own format (a .pptx stays a .pptx) instead of
+            // making a new .deckcraft file next to it.
+            Tab::Deck(a) if host::active() => a.open_from_host(Some(name), &bytes),
             Tab::Deck(a) => a.open_or_insert_bytes(name, &bytes),
             Tab::Pdf(a) => push(Some(&a.startup_inbox)),
             Tab::Graph(_) | Tab::Equation(_) => {}
