@@ -74,11 +74,35 @@ function sendFile() {
   post({ type: 'officecraft:open', name: props.resource.name, bytes })
 }
 
+// A copy never replaces a file that is already there (a .odt, .rtf or .xlsm saves as a .docx or
+// .xlsx copy, which may exist): it takes "name (2).ext", and keeps writing to that one for the rest
+// of the session, so saving again updates the copy instead of making another.
+const copyNames = new Map<string, string>()
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await clientService.webdav.getFileInfo(props.space, { path } as Resource)
+    return true
+  } catch (e) {
+    const err = e as { statusCode?: number; response?: { status?: number } }
+    if (err?.statusCode === 404 || err?.response?.status === 404) return false
+    throw e
+  }
+}
+
 async function saveCopy(name: string, bytes: ArrayBuffer) {
   const folder = props.resource.path.split('/').slice(0, -1).join('/')
-  const path = `${folder}/${name}`
-  await clientService.webdav.putFileContents(props.space, { path, content: bytes })
-  showMessage({ title: $gettext('Saved %{name} next to %{file}', { name, file: props.resource.name }) })
+  let chosen = copyNames.get(name)
+  if (!chosen) {
+    const dot = name.lastIndexOf('.')
+    const stem = dot > 0 ? name.slice(0, dot) : name
+    const suffix = dot > 0 ? name.slice(dot) : ''
+    chosen = name
+    for (let i = 2; await exists(`${folder}/${chosen}`); i++) chosen = `${stem} (${i})${suffix}`
+    copyNames.set(name, chosen)
+  }
+  await clientService.webdav.putFileContents(props.space, { path: `${folder}/${chosen}`, content: bytes })
+  showMessage({ title: $gettext('Saved %{name} next to %{file}', { name: chosen, file: props.resource.name }) })
 }
 
 async function onSave(name: string, bytes: ArrayBuffer) {
@@ -136,20 +160,31 @@ function guardUnload(e: BeforeUnloadEvent) {
 // "Unsaved changes" dialog write stale content, so the button is hidden instead (OfficeCraft has
 // its own Save, and Ctrl+S works inside it). Newer OpenCloud web versions let an app register a
 // "flush content" hook (`onRegister:onFlushContentCallback`) that AppWrapper awaits before it saves,
-// which would make a real button possible: re-check after an OpenCloud upgrade. (A Ctrl+S keystroke
-// sent into the frame from this page is ignored once the frame has lost focus, so it can't be used.)
+// which would make a real button possible: re-check after an OpenCloud upgrade.
 const hideSave = document.createElement('style')
 hideSave.setAttribute('data-officecraft', 'hide-save')
 hideSave.textContent = '#app-save-action{display:none !important}'
 
+// Ctrl/Cmd+S with the focus outside the frame (the top bar, say) asks OfficeCraft to save, instead
+// of the browser's "Save page as". Inside the frame the keystroke never reaches this page. (A
+// keystroke made up here is ignored by the frame once it has lost focus, so the frame is asked.)
+function onPageKey(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 's' || e.key === 'S')) {
+    e.preventDefault()
+    post({ type: 'officecraft:save-request' })
+  }
+}
+
 onMounted(() => {
   window.addEventListener('message', onMessage)
   window.addEventListener('beforeunload', guardUnload)
+  window.addEventListener('keydown', onPageKey)
   document.head.appendChild(hideSave)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage)
   window.removeEventListener('beforeunload', guardUnload)
+  window.removeEventListener('keydown', onPageKey)
   hideSave.remove()
 })
 </script>

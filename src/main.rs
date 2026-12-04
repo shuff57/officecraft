@@ -5001,6 +5001,19 @@ impl eframe::App for Suite {
             }
             if host::active() {
                 host::report_dirty(dirty);
+                // Ctrl/Cmd+S was pressed on the page outside this frame, which can't hear it:
+                // give the front tab the keystroke it would have got, and it saves as usual.
+                if host::take_save_request() {
+                    let mac = ctx.os() == egui::os::OperatingSystem::Mac;
+                    let modifiers = egui::Modifiers { ctrl: !mac, mac_cmd: mac, command: true, ..Default::default() };
+                    ctx.input_mut(|i| {
+                        i.modifiers = modifiers;
+                        for pressed in [true, false] {
+                            i.events.push(egui::Event::Key { key: egui::Key::S, physical_key: Some(egui::Key::S), pressed, repeat: false, modifiers });
+                        }
+                    });
+                    ctx.request_repaint();
+                }
                 for (name, bytes) in host::take_arrived() {
                     // An empty file is one the host just created ("New document" in OpenCloud):
                     // a blank tab of its kind, not a parse error.
