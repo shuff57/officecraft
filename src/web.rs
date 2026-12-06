@@ -1062,6 +1062,14 @@ pub fn deck_services() -> deckcraft_ui_egui::Services {
                 log::error!("save of {name} failed: {e}");
             }
         })),
+        // Inside a host page (`?host=parent`) Save and Save As hand the presentation to the page,
+        // which keeps the files: a .pptx the page sent goes back under its own name and format.
+        // Without this the deck tried to write to its path, which a browser can't.
+        host_save: if crate::host::active() {
+            Some(Box::new(|name: &str, bytes: &[u8], save_as: bool| crate::host::save(name, bytes, save_as)))
+        } else {
+            None
+        },
         inbox: Some(inbox),
         ..Default::default()
     }

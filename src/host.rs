@@ -11,6 +11,9 @@
 //!   for every file OfficeCraft would otherwise write or download: Save of the opened file comes
 //!   back under its own name, exports and Save As under the name the user chose. The parent
 //!   stores it and reports failures itself.
+//! - `officecraft:save-request` (from the parent): Ctrl/Cmd+S was pressed on the page, outside this
+//!   frame, which can't hear it. It does what Ctrl+S does in the front tab, so the file comes back
+//!   in an `officecraft:save`.
 //! - `officecraft:dirty` (to the parent): `{ dirty }` whenever unsaved work appears or goes away.
 //! - `officecraft:failed` (to the parent): `{ error }` when the suite couldn't start.
 //!
@@ -34,6 +37,8 @@ thread_local! {
     static ARRIVED: RefCell<Vec<(String, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
     /// The last dirty state the parent was told, so it hears only changes.
     static REPORTED: Cell<Option<bool>> = const { Cell::new(None) };
+    /// The parent asked for Save (Ctrl+S pressed outside this frame), not yet carried out.
+    static SAVE_REQUESTED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether the page asked for host mode (`?host=parent`).
@@ -66,8 +71,14 @@ pub fn connect(repaint: Rc<dyn Fn()>) -> bool {
             return;
         }
         let data = event.data();
-        if string(&data, "type").as_deref() != Some("officecraft:open") {
-            return;
+        match string(&data, "type").as_deref() {
+            Some("officecraft:open") => {}
+            Some("officecraft:save-request") => {
+                SAVE_REQUESTED.with(|r| r.set(true));
+                repaint();
+                return;
+            }
+            _ => return,
         }
         let Some(name) = string(&data, "name").filter(|n| !n.trim().is_empty()) else { return };
         let Some(bytes) = bytes(&data) else { return };
@@ -100,6 +111,11 @@ pub fn report_dirty(dirty: bool) {
     if REPORTED.with(Cell::get) != Some(dirty) && send(&[("type", "officecraft:dirty".into()), ("dirty", dirty.into())]) {
         REPORTED.with(|r| r.set(Some(dirty)));
     }
+}
+
+/// Whether the parent asked for Save since the last call.
+pub fn take_save_request() -> bool {
+    SAVE_REQUESTED.with(|r| r.replace(false))
 }
 
 /// The files the parent sent since the last call.

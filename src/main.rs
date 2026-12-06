@@ -421,7 +421,11 @@ impl Tab {
         match self {
             Tab::Word(a) => push(a.services.inbox.as_ref()),
             Tab::Grid(a) => push(a.services.inbox.as_ref()),
-            // DeckCraft numbers its file requests: a file handed over here is a new one.
+            // DeckCraft numbers its file requests: a file handed over here is a new one. From a
+            // page that keeps the files (`?host=parent`) the presentation keeps the name the page
+            // sent, so Save writes it back in its own format (a .pptx stays a .pptx) instead of
+            // making a new .deckcraft file next to it.
+            Tab::Deck(a) if host::active() => a.open_from_host(Some(name), &bytes),
             Tab::Deck(a) => a.open_or_insert_bytes(name, &bytes),
             Tab::Pdf(a) => push(Some(&a.startup_inbox)),
             Tab::Graph(_) | Tab::Equation(_) => {}
@@ -4997,6 +5001,19 @@ impl eframe::App for Suite {
             }
             if host::active() {
                 host::report_dirty(dirty);
+                // Ctrl/Cmd+S was pressed on the page outside this frame, which can't hear it:
+                // give the front tab the keystroke it would have got, and it saves as usual.
+                if host::take_save_request() {
+                    let mac = ctx.os() == egui::os::OperatingSystem::Mac;
+                    let modifiers = egui::Modifiers { ctrl: !mac, mac_cmd: mac, command: true, ..Default::default() };
+                    ctx.input_mut(|i| {
+                        i.modifiers = modifiers;
+                        for pressed in [true, false] {
+                            i.events.push(egui::Event::Key { key: egui::Key::S, physical_key: Some(egui::Key::S), pressed, repeat: false, modifiers });
+                        }
+                    });
+                    ctx.request_repaint();
+                }
                 for (name, bytes) in host::take_arrived() {
                     // An empty file is one the host just created ("New document" in OpenCloud):
                     // a blank tab of its kind, not a parse error.

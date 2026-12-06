@@ -131,7 +131,10 @@
     </g>
   </g>
 </svg>
-    <p>Loading OfficeCraft&hellip;</p>
+    <!-- Loading bar: filled by the loader scripts/lhd-web-postbuild.py adds to the built page (hidden until the first download). -->
+    <progress id="lhd_prog" max="100" value="0" style="display:none;width:min(16rem,70vw);height:.75rem;margin:1rem auto 0;accent-color:#2d4f6e" aria-label="OfficeCraft download"></progress>
+    <p><span id="lhd_status" role="status">Loading OfficeCraft&hellip;</span> <span id="lhd_pct" aria-hidden="true"></span></p>
+    <p id="lhd_note" style="display:none;max-width:46ch;margin:8px 24px 0;font-size:13px;line-height:1.45;text-align:center">First visit takes the longest: the app (about 45&nbsp;MB) is downloaded once and kept in this browser, so later visits open in seconds.</p>
   </div>
 </body>
 </html>
