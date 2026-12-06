@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { base64url, EncryptJWT, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { onRequest } from '../functions/account/[[route]].js';
 
 const site = 'https://officecraft.lefthanddev.com';
@@ -135,3 +135,44 @@ test('OIDC binds state, nonce and PKCE, verifies the account, and sets a site-on
     { available: true, email: identityEmail });
   assert.match(await (await call('/account', personalSession, unified)).text(), /fixture&amp;reader@example\.test/);
 });
+
+// A session cookie sealed the way the function seals one (test data only).
+async function signedIn(email, bindings = env) {
+  const jwt = await new EncryptJWT({ sub: 'fixture-subject', email })
+    .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+    .setAudience('__Host-officecraft-session')
+    .setExpirationTime(Math.floor(Date.now() / 1000) + 600)
+    .encrypt(base64url.decode(bindings.OFFICECRAFT_SESSION_KEY));
+  return { headers: { Cookie: `__Host-officecraft-session=${jwt}` } };
+}
+
+test('the account page carries the shared LeftHandDev app switcher', async () => {
+  const guest = await call('/account');
+  const csp = guest.headers.get('Content-Security-Policy');
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /script-src 'self' https:\/\/lefthanddev\.com;/);
+  const guestPage = await guest.text();
+  assert.match(guestPage, /<div data-lhd-switcher data-current="officecraft" data-show="apps"><\/div>/);
+  assert.doesNotMatch(guestPage, /data-email|data-signout/, 'signed out: the app grid only');
+  assert.match(guestPage, /<script src="https:\/\/lefthanddev\.com\/switcher\/v1\.js" defer><\/script>/);
+  assert.match(guestPage, /<script src="\/account\/switcher\.js" defer><\/script>/);
+
+  const page = await (await call('/account', await signedIn('fixture@lefthanddev.com'))).text();
+  assert.match(page, /<div data-lhd-switcher data-current="officecraft" data-email="fixture@lefthanddev\.com" data-signout=""><\/div>/);
+
+  const unified = { ...env, LHD_UNIFIED_ACCOUNT_FLOW: '1' };
+  const quoted = await (await call('/account', await signedIn('q"u\'o&te@example.test', unified), unified)).text();
+  assert.match(quoted, /data-email="q&#34;u&#39;o&#38;te@example\.test"/, 'the email is escaped for an attribute');
+  assert.doesNotMatch(quoted, /data-email="q"/);
+});
+
+test('the switcher sign-out script is served as JavaScript and uses the sign-out form', async () => {
+  const response = await call('/account/switcher.js');
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('Content-Type'), /^text\/javascript/);
+  const body = await response.text();
+  assert.match(body, /lhd-switcher:signout/);
+  assert.match(body, /form\[action="\/account\/sign-out"\]/);
+  assert.match(body, /preventDefault\(\)/);
+});
+

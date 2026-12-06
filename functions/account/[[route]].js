@@ -86,6 +86,26 @@ function redirect(location, cookies = []) {
   return response;
 }
 
+const escapeAttribute = value => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+// The shared LeftHandDev app switcher (https://lefthanddev.com/switcher/). Its "Sign out"
+// fires lhd-switcher:signout; this page answers it with its own sign-out form, because
+// signing out here is a same-origin POST.
+const switcherScript = `document.addEventListener('lhd-switcher:signout', function (event) {
+  var form = document.querySelector('form[action="/account/sign-out"]');
+  if (!form) return;
+  event.preventDefault();
+  if (form.requestSubmit) form.requestSubmit(); else form.submit();
+});
+`;
+
+function switcher(email) {
+  const who = email
+    ? `data-email="${escapeAttribute(email)}" data-signout=""`
+    : 'data-show="apps"';
+  return `<div data-lhd-switcher data-current="officecraft" ${who}></div>`;
+}
+
 function accountPage({ available, email, loginIssuer, signupUrl, failed = false }) {
   const content = email
     ? `<p>Signed in as <strong>${email.replaceAll('&', '&amp;')}</strong>.</p>
@@ -102,16 +122,22 @@ html { color-scheme: light dark; font: 16px system-ui, sans-serif }
 body { margin: 0; padding: clamp(2rem, 8vw, 6rem) 1.25rem }
 main { max-width: 30rem; margin: auto }
 button { font: inherit; cursor: pointer; padding: .65rem 1rem; border-radius: .5rem; border: 1px solid currentColor; }
+header { max-width: 30rem; margin: 0 auto 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem }
+header a { font-weight: 600; text-decoration: none; color: inherit }
 </style></head>
-<body><main><h1>OfficeCraft account</h1>
+<body><header><a href="/">OfficeCraft</a>${switcher(email)}</header>
+<main><h1>OfficeCraft account</h1>
 ${failed ? '<p role="alert">Sign-in could not be completed. Use a verified LeftHandDev account and try again.</p>' : ''}
 ${content}
 <p><a href="/">Open OfficeCraft</a></p>
-</main></body></html>`, {
+</main>
+<script src="/account/switcher.js" defer></script>
+<script src="https://lefthanddev.com/switcher/v1.js" defer></script>
+</body></html>`, {
     headers: {
       ...headers,
       'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${loginIssuer.origin}; frame-ancestors 'none'; base-uri 'none'`,
+      'Content-Security-Policy': `default-src 'none'; script-src 'self' https://lefthanddev.com; style-src 'unsafe-inline'; form-action 'self' ${loginIssuer.origin}; frame-ancestors 'none'; base-uri 'none'`,
     },
   });
 }
@@ -164,6 +190,9 @@ export async function onRequest({ request, env }) {
     const session = settings ? await openCookie(settings.key, request, sessionCookie) : null;
     const email = session && validEmail(session.email, settings) ? session.email : null;
     if (path === '/account/session') return Response.json({ available, email }, { headers });
+    if (path === '/account/switcher.js') {
+      return new Response(switcherScript, { headers: { ...headers, 'Cache-Control': 'public, max-age=3600', 'Content-Type': 'text/javascript; charset=utf-8' } });
+    }
     if (path === '/account') return accountPage({ available, email, loginIssuer: settings?.issuer ?? issuer, signupUrl: settings?.signupUrl, failed: url.searchParams.has('error') });
   }
   if (settings && request.method === 'POST') {
