@@ -18,12 +18,12 @@ through the bridge in `../../src/host.rs`:
 | `officecraft:failed { error }` | app → page | No WebGPU/WebGL2 etc. |
 
 The bridge only answers a parent on the **same origin**, so the OfficeCraft build must be served
-from the OpenCloud host itself (on the NAS, Caddy serves `/opt/stacks/caddy/data/craft` at
+from the OpenCloud host itself (a web server there serves the craft builds at
 `https://drive.lefthanddev.com/craft/`).
 
 ## Build and deploy
 
-The NAS runs OpenCloud **4.0.8**, whose web UI still loads extensions as **AMD** modules through
+The server runs OpenCloud **4.0.8**, whose web UI still loads extensions as **AMD** modules through
 `require.js`. Current web-extensions `main` builds ESM / Module Federation bundles that only load on
 OpenCloud 6+ ("cannot create application, Cannot read properties of undefined (reading 'appInfo')").
 So build from the last AMD commit of
@@ -36,8 +36,9 @@ git -C ~/src/web-extensions worktree add ~/src/web-extensions-amd 7e795507
 cp -r integrations/opencloud ~/src/web-extensions-amd/packages/web-app-officecraft
 cd ~/src/web-extensions-amd && npx pnpm@10.33.0 install
 cd packages/web-app-officecraft && npx pnpm@10.33.0 build      # dist/js/officecraft-*.js starts with define(
-rsync -a --delete dist/ minisforum:/media/tank/AppData/opencloud/data/web/assets/apps/officecraft/
-ssh minisforum 'cd /opt/stacks/opencloud && docker compose restart'
+# OPENCLOUD_HOST, OPENCLOUD_DATA and OPENCLOUD_STACK are your own server's ssh name and paths
+rsync -a --delete dist/ "$OPENCLOUD_HOST:$OPENCLOUD_DATA/web/assets/apps/officecraft/"
+ssh "$OPENCLOUD_HOST" "cd $OPENCLOUD_STACK && docker compose restart"
 ```
 
 After an OpenCloud upgrade to 6 or later, build from web-extensions `main` instead (bump the
@@ -47,7 +48,7 @@ and the OfficeCraft web build itself:
 
 ```sh
 CRAFT_FONTS_DIR=~/craft-fonts trunk build --release
-rsync -a --delete dist/web/ minisforum:/opt/stacks/caddy/data/craft/officecraft/
+rsync -a --delete dist/web/ "$OPENCLOUD_HOST:$CRAFT_WEB_ROOT/officecraft/"   # the folder served at /craft/
 ```
 
 `src/manifest.json`'s `config.url` (default `/craft/officecraft/`) can be overridden per server in
